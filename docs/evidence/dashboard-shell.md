@@ -10,7 +10,7 @@ Six application browser tests run the built app against an explicitly provisione
 
 Application source revision: `c9ccfe191029160727bdbdf6e6efdcefb131def0`, reviewed in [PR #112](https://github.com/gredice/arbi/pull/112). `pnpm install --frozen-lockfile`, `pnpm docs:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test --concurrency=1`, `pnpm build`, `pnpm bom:check` and `git diff --check` passed locally. The shared protocol and scenario consumers also passed within the workspace tests; the explicit `pnpm protocol:check` and `pnpm scenario:check` commands passed in the named CI run. The six browser checks, all 11 native PostgreSQL tests (including realtime subtests) and built fail-closed HTTP checks passed separately. The built HTTP/browser launchers disable optional Node `require(ESM)` support and exercise the native ESM loader used by the hosted deployment. Private test credentials were checked against every browser build asset and are absent.
 
-[GitHub CI run 37727320459](https://github.com/gredice/arbi/actions/runs/37727320459) passed on that revision: workspace/source checks, Linux transport evidence, native PostgreSQL, cross-runtime fixtures, secret-free build, six browser checks, built HTTP checks, BOM, CAD and all three booklet builds; `[CI] OK` passed. CodeRabbit reported a review rate limit, so its green status is not independent review evidence. The implementation received source self-review and the committed authorization tests.
+[GitHub CI run 37727320459](https://github.com/gredice/arbi/actions/runs/37727320459) passed on that revision: workspace/source checks, Linux transport evidence, native PostgreSQL, cross-runtime fixtures, secret-free build, six browser checks, built HTTP checks, BOM, CAD and all three booklet builds; `[CI] OK` passed. The automated PR review was rate-limited and provided no independent review evidence. The implementation received source self-review and the committed authorization tests.
 
 Local `pnpm cad:check -- --require-openscad` could not compile because the `openscad` executable was absent; its static registry check passed for 80 models. The named Linux CI run performed the owning pinned OpenSCAD compilation and booklet checks. These facts do not establish physical acceptance.
 
@@ -24,7 +24,7 @@ On **8 October 2026 at 05:12 UTC**, `scripts/check-hosted.ts` passed against tha
 
 The repeated hosted check passed at **05:23 UTC** with rendered site state awaited after navigation. [CI run 37731270975](https://github.com/gredice/arbi/actions/runs/37731270975) passed on `b8f0b84`, including all seven browser checks, native PostgreSQL, HTTP, CAD and three booklets; `[CI] OK` passed. The final helper synchronization/evidence edit changes no application runtime behavior.
 
-Reviewer: Codex, source self-review and executed automated checks. CodeRabbit remained rate-limited; this record does not imply independent human review.
+Reviewer: Codex, source self-review and executed automated checks. The independent human review status remains unverified.
 
 ## Limits
 
