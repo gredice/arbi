@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useOptimistic, useRef, useState } from 'react';
 import type { DashboardContext } from './contracts';
 import type { AuditQuery } from '../audit/query-contracts';
 import type { AuditQueryStore } from '../audit/query-store';
@@ -8,19 +8,52 @@ type Result=Awaited<ReturnType<AuditQueryStore['search']>>;
 type Field='actorId'|'deviceId'|'action'|'resourceId'|'outcome'|'correlationId'|'sessionId';
 const labels:Record<Field,string>={actorId:'Original actor ID',deviceId:'Device ID',action:'Action',resourceId:'Resource ID',outcome:'Result',correlationId:'Correlation ID',sessionId:'Session ID'};
 const day=(n:number)=>new Date(n).toISOString().slice(0,10);
+const initialNotice = 'Search persisted audit records. No background polling.';
 export function AuditTimeline({context}:{context:DashboardContext}){
   const [fields,setFields]=useState<Partial<Record<Field,string>>>({}),[from,setFrom]=useState(day(Date.now()-7*86400000)),[to,setTo]=useState(day(Date.now()));
-  const [page,setPage]=useState<Result|null>(null),[applied,setApplied]=useState<AuditQuery|null>(null),[notice,setNotice]=useState('Search persisted audit records; no background polling'),[busy,setBusy]=useState(false);
+  const [page,setPage]=useState<Result|null>(null),[applied,setApplied]=useState<AuditQuery|null>(null);
+  const [notice,setNotice]=useState(initialNotice),[error,setError]=useState<string|null>(null);
+  const [running,setRunning]=useState(false);
+  const [submitting,setSubmitting]=useOptimistic(false);
+  const busy=running||submitting;
+  const errorId=useId();
+  const failure=busy?null:error;
   const pending=useRef<AbortController|null>(null),generation=useRef(0),canRead=context.capabilities.includes('audit.read'),canExport=context.capabilities.includes('audit.export');
   useEffect(()=>{const query=new URL(location.href).searchParams;setFields(Object.fromEntries(['sessionId','correlationId'].flatMap(key=>query.get(key)?[[key,query.get(key)!]]:[])));
-    const close=()=>{generation.current++;pending.current?.abort();pending.current=null;setPage(null);setApplied(null);setBusy(false);};
+    const close=()=>{
+      generation.current++;
+      pending.current?.abort();
+      pending.current=null;
+      setPage(null);
+      setApplied(null);
+      setNotice(initialNotice);
+      setError(null);
+      setRunning(false);
+    };
     const visibility=()=>{if(!activeHistory(context))close();};addEventListener('offline',close);addEventListener('pagehide',close);document.addEventListener('visibilitychange',visibility);
     return()=>{generation.current++;pending.current?.abort();removeEventListener('offline',close);removeEventListener('pagehide',close);document.removeEventListener('visibilitychange',visibility);};
   },[context.site.id,context.identity.sessionId,context.identity.expiresAtMs]);
   async function run(work:(signal:AbortSignal,n:number)=>Promise<void>){
-    if(pending.current||!activeHistory(context))return;const controller=new AbortController(),n=++generation.current;pending.current=controller;setBusy(true);const timeout=setTimeout(()=>controller.abort(),6000);
-    try{await work(controller.signal,n);}catch(error){if(n===generation.current){setPage(null);setApplied(null);setNotice(error instanceof Error?error.message:'Audit unavailable');}}
-    finally{clearTimeout(timeout);if(n===generation.current){pending.current=null;setBusy(false);}}
+    if(pending.current||!activeHistory(context))return;
+    const controller=new AbortController(),n=++generation.current;
+    pending.current=controller;
+    setRunning(true);
+    setError(null);
+    const timeout=setTimeout(()=>controller.abort(),6000);
+    try {
+      await work(controller.signal,n);
+    } catch (error) {
+      if(n!==generation.current)return;
+      setPage(null);
+      setApplied(null);
+      setError(controller.signal.aborted?'Audit request timed out':error instanceof Error?error.message:'Audit unavailable');
+    } finally {
+      clearTimeout(timeout);
+      if(n===generation.current){
+        pending.current=null;
+        setRunning(false);
+      }
+    }
   }
   async function search(next=false){if(!canRead)return;
     const filter:AuditQuery=next&&applied?{...applied,cursor:page?.nextCursor??undefined}:{fromMs:Date.parse(`${from}T00:00:00.000Z`),toMs:Date.parse(`${to}T00:00:00.000Z`)+86400000,limit:40,
@@ -31,13 +64,24 @@ export function AuditTimeline({context}:{context:DashboardContext}){
       setPage(result);setApplied({...filter,cursor:undefined});setNotice(`${result.events.length} persisted records · frozen receipt snapshot ${result.snapshot.upper}`);
     });
   }
-  const invalidate=()=>{setPage(null);setApplied(null);};
+  async function submitSearch() {
+    // Show immediate feedback while React defers state updates inside the form action.
+    setSubmitting(true);
+    await search();
+  }
+  const invalidate=()=>{setPage(null);setApplied(null);setError(null);setNotice(initialNotice);};
   return <section className="panel"><h2>Searchable audit timeline</h2><p>Trace request and authorization through reported local results. Stream authorization, observed connection/liveness and inferred termination are separate evidence. Displayed actor identities are site-scoped pseudonyms; the actor filter uses the original trusted ID.</p>
-    <form className="history-form" onSubmit={e=>{e.preventDefault();void search();}}>
+    <form className="history-form" action={submitSearch} aria-busy={busy}>
       <label>Receipt date from<input type="date" value={from} disabled={busy} onChange={e=>{setFrom(e.target.value);invalidate();}} required/></label>
       <label>Receipt date through<input type="date" value={to} disabled={busy} onChange={e=>{setTo(e.target.value);invalidate();}} required/></label>
       {(Object.keys(labels) as Field[]).map(key=><label key={key}>{labels[key]}<input maxLength={128} value={fields[key]??''} disabled={busy} onChange={e=>{setFields(old=>({...old,[key]:e.target.value}));invalidate();}}/></label>)}
-      <button disabled={busy||!canRead}>Search audit</button></form><p aria-live="polite">{notice}</p>{!canRead&&<p>Current audit-read permission is required.</p>}
+      <button disabled={busy||!canRead} aria-describedby={failure?errorId:undefined}>
+        {failure?'Retry audit search':'Search audit'}
+      </button>
+    </form>
+    <p aria-live="polite" aria-atomic="true">{submitting?'Searching audit records…':running?'Loading audit data…':failure?null:notice}</p>
+    {failure&&<p id={errorId} role="alert">{failure}. Your filters are unchanged.</p>}
+    {!canRead&&<p>Current audit-read permission is required.</p>}
     {page&&<><p>Window uses {page.coverage.timeBasis}. Original UTC may be unknown; source monotonic values are meaningful only within their boot/session. {page.coverage.retiredPayloadsInWindow} retired payloads; their filter matches are {page.coverage.retiredFilterMatches}.</p>
       <div className="table-wrap"><table className="audit-timeline"><caption>Audit evidence and correlation</caption><thead><tr><th>Action / evidence / result</th><th>Actor / resource / device</th><th>Original clocks and source</th><th>Trace links</th></tr></thead><tbody>{page.events.map(e=><tr key={`${e.origin}-${e.id}`}>
         <th scope="row">{e.action??'Retired payload'}<br/>{e.evidence??'Content unavailable'} · {e.outcome??'Unknown'} · {e.reason??'Unknown reason'}<br/>{e.effect??'Unknown effect'}<br/>{e.metadata?.observation??(e.evidence==='connection-loss'?'Inferred end / connection loss':e.action==='live.end'&&e.evidence==='service-outcome'?'Cloud policy end; media termination unobserved':'')}</th>
