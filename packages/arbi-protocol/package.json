@@ -45,7 +45,7 @@
     "conformance": "pnpm build && node --test dist/reference-vectors.test.js"
   },
   "dependencies": {
-    "ajv": "8.17.1"
+    "ajv": "8.20.0"
   },
   "devDependencies": {
     "@types/node": "24.12.4",
