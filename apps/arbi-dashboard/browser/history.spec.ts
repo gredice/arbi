@@ -58,3 +58,60 @@ test('viewer read access cannot escalate audit, exports or bandwidth policy thro
   await page.goto('/sites/synthetic-site/engineering/activity');await expect(page.getByRole('button',{name:'Search audit',exact:true})).toBeDisabled();
   await expect(page.getByText('Current audit-read permission is required.')).toBeVisible();
 });
+
+test('audit search keeps filters on failure, retries once and rechecks access on return', async ({page,context}) => {
+  await login(page);
+  const path='/sites/synthetic-site/engineering/activity';
+  const first=await page.goto(path);
+  expect(first?.headers()['cache-control']).toContain('no-store');
+  const actor=page.getByLabel('Original actor ID');
+  const search=page.getByRole('button',{name:'Search audit',exact:true});
+  const busy=page.getByText('Searching audit records…');
+  const failure=page.locator('section').filter({has:actor}).getByRole('alert').filter({hasText:'Your filters are unchanged.'});
+  const retry=page.getByRole('button',{name:'Retry audit search'});
+  const results=page.getByRole('table',{name:'Audit evidence and correlation'});
+  const requests:string[]=[];
+  const fail=Promise.withResolvers<void>(), finish=Promise.withResolvers<void>();
+  await page.route(/\/dashboard-tools\/audit\/search\?/,async route=>{
+    requests.push(route.request().url());
+    if(requests.length===1){
+      await fail.promise;
+      await route.fulfill({status:503});
+    }else{
+      await finish.promise;
+      await route.continue();
+    }
+  });
+  await actor.fill('synthetic-engineer');
+  await actor.press('Enter');
+  await expect(busy).toBeVisible();
+  await expect(actor).toBeDisabled();
+  await expect(search).toBeDisabled();
+  await expect(page.locator('form.history-form')).toHaveAttribute('aria-busy','true');
+  await actor.evaluate((input:HTMLInputElement)=>input.form!.requestSubmit());
+  await expect.poll(()=>requests.length).toBe(1);
+  fail.resolve();
+  await expect(failure).toContainText('History provider unavailable');
+  await expect(retry).toHaveAccessibleDescription(/History provider unavailable/);
+  await expect(actor).toHaveValue('synthetic-engineer');
+  await retry.press('Enter');
+  await expect(busy).toBeVisible();
+  await expect(failure).toHaveCount(0);
+  await expect(search).toBeDisabled();
+  await expect.poll(()=>requests.length).toBe(2);
+  const response=page.waitForResponse(/\/dashboard-tools\/audit\/search\?/);
+  finish.resolve();
+  expect((await response).headers()['cache-control']).toContain('no-store');
+  await expect(results).toBeVisible();
+  await expect(actor).toHaveValue('synthetic-engineer');
+  expect(requests[0]).toEqual(requests[1]);
+  expect(requests).toHaveLength(2);
+
+  await context.clearCookies();
+  const next=await page.goto(path);
+  expect(next?.headers()['cache-control']).toContain('no-store');
+  await expect(page.getByRole('heading',{name:'Session expired or unavailable'})).toBeVisible();
+  await expect(results).toHaveCount(0);
+  await expect(actor).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('synthetic-engineer');
+});

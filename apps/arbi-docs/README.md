@@ -15,6 +15,17 @@ Every page is statically generated at build time with the Next.js App Router:
 | `/docs`, `/docs/[...slug]` | `docs/**`, `hardware/**` and `bom/README.md` rendered from Markdown with repository links mapped to site routes |
 | `/downloads` | CAD release assets, archived committed booklet snapshots and per-model files with SHA-256 |
 
+The parts catalog, BOM and document index share public build output. Their
+server-side data comes from the same compiled snapshot, so a new deployment
+refreshes all three. Keep session, authorization and dashboard reads outside
+that snapshot. The viewer controls operate locally and submit no forms.
+
+To check reuse, serve a production build with `pnpm --filter @arbi/docs start`.
+Open Docs, follow Parts, return to Docs and follow Parts again. Compare requests
+for `/parts` in the network panel, including prefetches. An immediate second
+visit can reuse the loaded route. Check that direct requests with different
+synthetic cookies return the same public HTML and set no cookies.
+
 System navigation follows `parentAssemblyId`: physical roots own the numbered system links. The cover contents and Systems overview display included subassemblies beneath each parent, with configured CAD previews and parts-inventory links. The same subassembly section sits immediately below the parent system's main 3D preview. The corner system's overview shows both the pulley post head and winch previews, and its description names the three ordinary winches and one powered winch. Overview counts include the complete system with duplicate model and BOM IDs removed; prices remain on detail/BOM pages.
 
 The [pulley post head](../../docs/assemblies/corner-head/README.md) has a `/systems/corner-head` presentation group using the existing corner-station CAD scene and a subset of its registered parts. It shares system number 01 with both winch variants. This group does not change direct BOM ownership, procurement quantities or source geometry. Parts keep their recorded direct owners, following [ADR-0010](../../docs/decisions/0010-corner-support-and-winch-line-ownership.md). Mobile navigation uses a Menu disclosure instead of a horizontally scrolling link strip; it closes after choosing a link, clicking outside or pressing Escape.
