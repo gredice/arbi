@@ -67,7 +67,7 @@ test('audit search keeps filters on failure, retries once and rechecks access on
   const actor=page.getByLabel('Original actor ID');
   const search=page.getByRole('button',{name:'Search audit',exact:true});
   const busy=page.getByText('Searching audit records…');
-  const failure=page.getByRole('alert');
+  const failure=page.locator('section').filter({has:actor}).getByRole('alert').filter({hasText:'Your filters are unchanged.'});
   const retry=page.getByRole('button',{name:'Retry audit search'});
   const results=page.getByRole('table',{name:'Audit evidence and correlation'});
   const requests:string[]=[];
